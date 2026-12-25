@@ -225,7 +225,7 @@ class App:
             if not await self.is_member(user):
                 raise NotJoined("Сначала подпишись на канал.")
             tz = self.store.tz(user, self.cfg.default_tz)
-            key = f"{VERSION}:{account}:{year}:{tz}"
+            key = f"{VERSION}:{self.name}:{account}:{year}:{tz}"
             if card := self.cards.fresh(key):
                 return card
             if not self.store.spend(user, self.cfg.daily_limit):

@@ -2,25 +2,29 @@
 # Проверить бота без сервера и домена: в GitHub Codespaces или на своём компьютере с Docker.
 #   ./test.sh          адрес даёт Cloudflare
 #   ./test.sh github   адрес даёт GitHub, только в Codespaces. Если приложение не открывается: ERR_CONNECTION_CLOSED
+# Добавь слово new, чтобы сменить бота: ./test.sh github new спросит новый токен
 set -euo pipefail
 cd "$(dirname "$0")"
 api=${TELEGRAM_API:-https://api.telegram.org}
 dc() { docker compose -f docker-compose.yml -f docker-compose.test.yml "$@"; }
-way=${1:-cloudflare}
 die() { printf '\n%s\n' "$1" >&2; exit 1; }
 
-case $way in
-  cloudflare) ;;
-  github) [ -n "${CODESPACE_NAME:-}" ] || die "Адрес от GitHub работает только внутри Codespaces." ;;
-  *) die "Запускай так: ./test.sh или ./test.sh github" ;;
-esac
+way=cloudflare new=
+for a; do
+  case $a in
+    cloudflare|github) way=$a ;;
+    new) new=1 ;;
+    *) die "Запускай так: ./test.sh или ./test.sh github. Чтобы сменить токен, добавь слово new." ;;
+  esac
+done
+[ "$way" != github ] || [ -n "${CODESPACE_NAME:-}" ] || die "Адрес от GitHub работает только внутри Codespaces."
 docker info >/dev/null 2>&1 || die "Docker не запущен. В Codespaces подожди минуту и попробуй снова, на компьютере открой Docker Desktop."
 
 # --- токен ---
 umask 077
 [ -f .env ] || cp .env.example .env
 token=$(sed -n 's/^BOT_TOKEN=//p' .env | tail -1 | tr -d '[:space:]')
-if [ -z "$token" ]; then
+if [ -z "$token" ] || [ -n "$new" ]; then
   echo "Вставь токен от @BotFather и нажми Enter. На экране он не появится, это нормально."
   read -rs token
   token=$(printf %s "$token" | tr -d '[:space:]')
@@ -28,7 +32,7 @@ fi
 [[ $token =~ ^[0-9]+:[A-Za-z0-9_-]+$ ]] || die "Это не похоже на токен. Он выглядит так: 123456789:ABC… Запусти ещё раз."
 # адрес с токеном передаём через ввод, чтобы его не было видно в списке процессов
 me=$(printf 'url = "%s/bot%s/getMe"\n' "$api" "$token" | curl -sS -m 20 -K -) || die "Отсюда не открывается Telegram."
-[[ $me == *'"ok":true'* || $me == *'"ok": true'* ]] || die "Telegram не принял токен. Проверь его в @BotFather, исправь BOT_TOKEN в файле .env и запусти ещё раз."
+[[ $me == *'"ok":true'* || $me == *'"ok": true'* ]] || die "Telegram не принял токен. Проверь его в @BotFather и запусти ещё раз со словом new: ./test.sh $way new"
 name=$(printf %s "$me" | sed -nE 's/.*"username": ?"([^"]+)".*/\1/p')
 if grep -q '^BOT_TOKEN=' .env; then
   sed "s|^BOT_TOKEN=.*|BOT_TOKEN=$token|" .env > .env.new && mv .env.new .env

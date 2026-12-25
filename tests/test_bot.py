@@ -382,6 +382,16 @@ async def test_errors_and_limits(tmp_path, monkeypatch):
         await until(lambda: any("лимит" in t for t in texts(f)), 3)
 
 
+async def test_new_bot_makes_its_own_pictures(tmp_path, monkeypatch):
+    """Сменили токен на той же папке: на картинках не должно остаться имени прошлого бота."""
+    async with world(tmp_path, monkeypatch) as (f, app, _):
+        f.players[10003] = ("ok", matches(1, 60, YEAR))
+        old = await app.make(5, 10003, YEAR)
+        assert (await app.make(5, 10003, YEAR)).token == old.token
+        app.name = "other_bot"
+        assert (await app.make(5, 10003, YEAR)).token != old.token
+
+
 async def test_nicks_reach_the_slide(tmp_path, monkeypatch):
     async with world(tmp_path, monkeypatch, channel="@nicks") as (f, app, renderer):
         n = app.service.nicks
