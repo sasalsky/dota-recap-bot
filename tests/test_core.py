@@ -5,7 +5,6 @@ from fake import CONST_HEROES, CONST_ITEMS, matches
 
 from recap import archetype, links, ru, stats, story
 from recap.service import clean_nick, default_year
-from recap.store import Store
 
 
 @pytest.mark.parametrize("text, want", [

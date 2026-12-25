@@ -327,8 +327,26 @@ async def test_member_statuses(tmp_path, monkeypatch, status, ok):
     async with world(tmp_path, monkeypatch, channel="@nicks") as (f, app, _):
         f.members[5] = status
         assert await app.is_member(5) is ok
-        f.can_see_members = False                             # бота убрали из админов: не блокируем людей
-        assert await app.is_member(5) is True
+
+
+async def test_no_check_no_recap(tmp_path, monkeypatch):
+    """Бота нет в администраторах: подписку не проверить, значит, рекапа нет ни в чате, ни в приложении."""
+    async with world(tmp_path, monkeypatch, channel="@nicks", domain="recap.test") as (f, app, renderer):
+        f.players[10003] = ("ok", matches(1, 60, YEAR))
+        f.members[5], f.can_see_members = "member", False
+        f.say(f"10003 {YEAR}")
+        await until(lambda: any("проверить подписку" in t for t in texts(f)))
+        f.press(f"s:10003:{YEAR}")
+        await until(lambda: any(m == "answerCallbackQuery" and "проверить подписку" in d.get("text", "") for m, d in f.calls))
+        async with phone(app, renderer) as (page, base):
+            await page.goto(base + "/app")
+            await page.fill("#text", "10003")
+            await page.click("form button")
+            await page.wait_for_selector("text=проверить подписку")
+        assert not cards(f) and not f.api_hits
+        f.can_see_members = True                              # добавили в администраторы: перезапуск не нужен
+        f.say(f"10003 {YEAR}")
+        await until(lambda: cards(f))
 
 
 @pytest.mark.parametrize("nick", ["Ж" * 32, "W" * 32, "очень длинный ник из слов дота", "天鸽 🐸 ひらがな", "A-B-C-D-E-F-G-H"])

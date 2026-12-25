@@ -29,7 +29,7 @@ from .web import Site
 log = logging.getLogger("recap")
 VERSION = 5  # увеличь, если поменялся вид картинок: старые готовые рекапы перестанут использоваться
 GONE = "Этот рекап уже удалён. Пришли ссылку на профиль ещё раз, и я соберу новый."
-HELLO = ("Привет! Пришли ссылку на профиль в Dotabuff или OpenDota, и я соберу итоги года в Dota 2 картинками.\n\n"
+HELLO = ("Привет! Пришли ссылку на профиль в Dotabuff или OpenDota.\n\n"
          "Например: https://www.dotabuff.com/players/123456789\n"
          "Другой год: добавь его через пробел после ссылки.\n\n"
          "Время матчей считаю по Москве, поменять: /tz\nВ группе: /recap и ссылка")
@@ -178,9 +178,9 @@ class App:
         try:
             m = await self.bot.get_chat_member(self.cfg.channel, user)
         except TelegramAPIError as e:
-            # Чаще всего бота нет в администраторах. Лучше отдать рекап, чем сломаться для всех.
-            log.error("не могу проверить подписку на %s, пропускаю: %s", self.cfg.channel, e)
-            return True
+            # Чаще всего бота нет в администраторах. Без проверки рекап не отдаём.
+            log.error("не могу проверить подписку на %s, рекап не выдан: %s. Добавь бота в администраторы канала.", self.cfg.channel, e)
+            raise RecapError(f"Не получается проверить подписку на {self.cfg.channel}. Попробуй ещё раз чуть позже.")
         return m.status in ("creator", "administrator", "member") or (m.status == "restricted" and m.is_member)
 
     def channel_button(self, text: str) -> Button:
@@ -199,7 +199,11 @@ class App:
             account, year = int(account), int(year)
         except ValueError:
             return await call.answer()
-        if not await self.is_member(call.from_user.id):
+        try:
+            joined = await self.is_member(call.from_user.id)
+        except RecapError as e:
+            return await call.answer(str(e), show_alert=True)
+        if not joined:
             return await call.answer(f"Пока не вижу подписки на {self.cfg.channel}. Подпишись и нажми ещё раз.", show_alert=True)
         await call.answer()
         if isinstance(call.message, Message):
@@ -329,7 +333,7 @@ async def check_channel(bot: Bot, channel: str):
     if status == "administrator":
         log.info("подписка на %s проверяется", channel)
     else:
-        log.error("бот не администратор в %s (%s): проверка подписки может не работать. Добавь бота в администраторы канала.", channel, status)
+        log.error("бот не администратор в %s (%s): рекапы никому не выдаются, пока он не увидит подписчиков. Добавь его в администраторы канала, перезапускать не нужно.", channel, status)
 
 
 async def run(cfg: Config):

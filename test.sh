@@ -58,5 +58,8 @@ cat <<TEXT
 Бот работает, пока открыто это окно. Остановить: Ctrl+C.
 TEXT
 [[ $me == *'"supports_inline_queries":true'* || $me == *'"supports_inline_queries": true'* ]] || echo "Картинки друзьям пока не уходят: включи /setinline в @BotFather и запусти ещё раз."
+if [[ $(dc logs --no-color bot 2>/dev/null) == *"бот не администратор"* ]]; then
+  echo "ВАЖНО: добавь @$name в администраторы канала. Пока его там нет, рекап не получит никто. Перезапускать потом не нужно."
+fi
 echo
 dc logs -f --no-log-prefix --since 5m bot
