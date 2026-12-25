@@ -12,7 +12,7 @@ button{font-weight:900;cursor:pointer;background:var(--lime);touch-action:manipu
 button:active{transform:scale(.95);transition-duration:.08s}button:disabled{opacity:.55}
 /* рамка фокуса нужна только тем, кто ходит по кнопкам с клавиатуры */
 :focus{outline:0}.keys :focus{outline:3px solid var(--blue);outline-offset:2px}
-section{position:fixed;inset:0 0 auto;height:var(--tg-viewport-stable-height,100%)}
+section{position:fixed;inset:0 0 auto;height:var(--h,100%)}
 @keyframes rise{from{opacity:0;transform:translateY(26px)}}
 @keyframes pop{from{opacity:0;transform:scale(.9)}}
 @keyframes deal{from{opacity:0;transform:translateY(46%) rotate(7deg) scale(.8)}}

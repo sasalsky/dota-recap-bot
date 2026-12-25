@@ -152,6 +152,7 @@ STUB = """window.felt = []; window.Telegram = {WebApp: {initData: %s, initDataUn
   isVersionAtLeast: () => true, BackButton: {show() {}, hide() {}, onClick(f) { window.back = f; }},
   shareToStory(...a) { this.calls.push(['story', ...a]); }, shareMessage(...a) { this.calls.push(['message', ...a]); },
   openTelegramLink(...a) { this.calls.push(['link', ...a]); },
+  onEvent(name, f) { (window.on = window.on || {})[name] = f; },
   HapticFeedback: {selectionChanged() { felt.push('tick'); }, impactOccurred(k) { felt.push(k); }, notificationOccurred(k) { felt.push(k); }},
   ready() {}, expand() {}, disableVerticalSwipes() {}, setHeaderColor() {}, setBackgroundColor() {}}};"""
 
@@ -261,6 +262,44 @@ async def test_web_app_gestures(tmp_path, monkeypatch):
             await page.keyboard.press("ArrowLeft")
             await at(5)
             assert await page.evaluate("document.querySelectorAll('.card').length") == 1
+
+
+async def test_web_app_survives_minimize(tmp_path, monkeypatch):
+    """Свернули, подписались, вернулись. Telegram при этом ужимает окно и может сообщить старую высоту."""
+    async with world(tmp_path, monkeypatch, channel="@nicks", domain="recap.test") as (f, app, renderer):
+        f.players[10003] = ("ok", matches(1, 60, YEAR))
+        async with phone(app, renderer) as (page, base):
+            async def minimize(seconds=0):
+                await page.evaluate("document.documentElement.style.setProperty('--tg-viewport-stable-height', '56px')")
+                await page.set_viewport_size({"width": 390, "height": 56})
+                await page.wait_for_timeout(200 + seconds * 1000)
+                await page.set_viewport_size({"width": 390, "height": 760})
+                await page.wait_for_timeout(200)
+
+            await page.goto(base + "/app")
+            await page.fill("#text", "10003")
+            await page.select_option("#year", str(YEAR))
+            await page.click("form button")
+            await page.click("#sub")
+            await minimize(1.6)                                               # вернулись без подписки: просим снова
+            await page.wait_for_selector("text=подпишись на @nicks")
+            assert not f.api_hits
+            await until_async(lambda: page.evaluate("!making"))
+            await page.click("#sub")
+            f.members[5] = "member"
+            await minimize(1.6)                                               # подписались: рекап открылся сам
+            await page.wait_for_selector("#screen[alt^='Экран 1 ']")
+            await page.wait_for_timeout(1200)
+
+            await page.click("#next")
+            await minimize()
+            assert await page.evaluate("document.querySelector('#show').offsetHeight") == 760
+            await page.click("#next")
+            await page.wait_for_selector("#screen[alt^='Экран 3 ']")
+            await page.click("#friend")
+            await page.wait_for_selector("#friend:enabled")
+            await page.reload()                                               # телефон выгрузил приложение
+            await page.wait_for_selector("#screen[alt^='Экран 3 ']")
 
 
 async def until_async(fn, seconds=6):

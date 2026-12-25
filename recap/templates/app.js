@@ -16,6 +16,16 @@ function buzz(kind) {
   else if (kind === 'oops') h.notificationOccurred('error');
   else h.impactOccurred(kind);
 }
+// Высоту меряем сами. Свёрнутое приложение Telegram ужимает до полоски и после разворота не всегда сообщает новую высоту,
+// поэтому совсем маленькие значения пропускаем и помним последнее нормальное.
+function fit() { if (innerHeight >= 240) document.documentElement.style.setProperty('--h', `${innerHeight}px`); }
+let asked = 0;                     // когда ушли подписываться
+function back() {
+  // вернулись в приложение
+  if (document.hidden) return;
+  fit(); for (const ms of [100, 400, 1200]) setTimeout(fit, ms);
+  if (asked && Date.now() - asked > 1500 && innerHeight >= 240) { asked = 0; if (shown === 'home' && !$('join').hidden) make(); }
+}
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 let shown = '', touch = [innerWidth / 2, innerHeight / 2];
 addEventListener('pointerdown', e => { touch = [e.clientX, e.clientY]; document.body.classList.remove('keys'); }, true);
@@ -26,7 +36,7 @@ function open(id) {
   // новый экран раскрывается кругом из места, где коснулись
   const next = $(id), first = !shown, [x, y] = id === 'show' && shown === 'wait' ? [innerWidth / 2, innerHeight / 2] : touch;
   const settle = () => { if (shown === id) for (const s of ['home', 'wait', 'show']) { $(s).hidden = s !== shown; $(s).style.zIndex = ''; } };
-  shown = id; next.hidden = false;
+  shown = id; remember(); next.hidden = false;
   for (const s of ['home', 'wait', 'show']) $(s).style.zIndex = s === id ? 2 : 1;
   if (first || calm.matches) settle();
   else {
@@ -82,10 +92,10 @@ function load(n) {
 const around = n => (n - 1 + recap.count) % recap.count + 1;
 let top1, move;                    // верхняя карточка и текущее движение: {dir, p, v, other, frame, goal}
 
-function start() {
+function start(from = 1) {
   if (move) { cancelAnimationFrame(move.frame); move = null; }
   $('bar').replaceChildren(...Array.from({ length: recap.count }, () => document.createElement('i')));
-  now = 1; top1 = card(1); $('deck').replaceChildren(top1); mark(top1);
+  now = Math.min(Math.max(1, from || 1), recap.count); top1 = card(now); $('deck').replaceChildren(top1); mark(top1);
   $('show').classList.remove('in'); void $('show').offsetWidth; $('show').classList.add('in');
   open('show');
   (async () => { const mine = recap.token; for (let n = 1; n <= recap.count && mine === recap.token; n++) await load(n); })();
@@ -123,7 +133,7 @@ function end() {
 }
 function settle(goal) {
   move.goal = goal;
-  if (goal) { now = around(now + move.dir); buzz('tick'); mark(move.other); }
+  if (goal) { now = around(now + move.dir); buzz('tick'); mark(move.other); remember(); }
   if (calm.matches) return end();
   let last = performance.now();
   const step = t => {
@@ -192,6 +202,13 @@ async function friend() {
 }
 
 // --- запуск ---
+// Адрес помнит рекап и экран: если телефон выгрузит свёрнутое приложение, оно откроется на том же месте
+function remember() {
+  try { history.replaceState(null, '', shown === 'show' ? `/app?c=${recap.token}&i=${now}${location.hash}` : `/app${location.hash}`); } catch { /* не страшно */ }
+}
+fit();
+addEventListener('resize', back); addEventListener('focus', back); addEventListener('pageshow', back); document.addEventListener('visibilitychange', back);
+if (tg && tg.onEvent) { tg.onEvent('viewportChanged', back); tg.onEvent('activated', back); }
 if (tg) {
   tg.ready(); tg.expand();
   if (at('7.7')) tg.disableVerticalSwipes();
@@ -202,8 +219,8 @@ $('year').append(...recap.years.map(y => new Option(y, y, false, y === recap.yea
 $('form').onsubmit = e => { e.preventDefault(); make(); };
 $('done').onclick = make;
 $('year').onchange = () => buzz('tick');
-$('sub').onclick = () => { buzz('light'); const url = `https://t.me/${recap.channel.slice(1)}`; if (tg) tg.openTelegramLink(url); else location.href = url; };
+$('sub').onclick = () => { buzz('light'); asked = Date.now(); const url = `https://t.me/${recap.channel.slice(1)}`; if (tg) tg.openTelegramLink(url); else location.href = url; };
 $('prev').onclick = () => tap(-1); $('next').onclick = () => tap(1);
 $('story').onclick = story; $('friend').onclick = friend;
 addEventListener('keydown', e => { if ($('show').hidden) return; if (e.key === 'ArrowLeft') go(-1); if (e.key === 'ArrowRight') go(1); });
-if (recap.count) start(); else { open('home'); if (recap.asked) fail('Этот рекап уже удалён. Собери его ещё раз.'); }
+if (recap.count) start(parseInt(new URLSearchParams(location.search).get('i'))); else { open('home'); if (recap.asked) fail('Этот рекап уже удалён. Собери его ещё раз.'); }
