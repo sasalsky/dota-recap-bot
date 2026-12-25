@@ -319,10 +319,16 @@ function story() {
   try { tg.shareToStory(location.origin + src(chosen()), more); } catch { note('История не открылась. Обнови Telegram и попробуй ещё раз.'); }
 }
 function channel() { const url = `https://t.me/${recap.channel.slice(1)}`; if (tg) tg.openTelegramLink(url); else location.href = url; }
+let plain = false;                                                             // картинка не ушла: следующее нажатие отправит ссылку
+function unsent(e) {
+  if (!e || e.error === 'USER_DECLINED') return;                               // человек сам закрыл окно
+  plain = true; note('Telegram не отправил картинку. Нажми «Отправить другу» ещё раз, уйдёт ссылка на бота.');
+  post('/share', { token: recap.token, n: chosen(), error: e.error, platform: tg.platform }).catch(() => {});
+}
 async function friend() {
   buzz('medium');
   if (!tg) return note('Открой рекап через бота.');
-  if (!at('8.0')) return tg.openTelegramLink(recap.link);
+  if (!at('8.0') || plain) { plain = false; return tg.openTelegramLink(recap.link); }
   $('friend').disabled = true;
   try {
     const r = await post('/share', { token: recap.token, n: chosen() });
@@ -338,7 +344,7 @@ function remember() {
 }
 fit();
 addEventListener('resize', back); addEventListener('focus', back); addEventListener('pageshow', back); document.addEventListener('visibilitychange', back);
-if (tg && tg.onEvent) { tg.onEvent('viewportChanged', back); tg.onEvent('activated', back); }
+if (tg && tg.onEvent) { tg.onEvent('viewportChanged', back); tg.onEvent('activated', back); tg.onEvent('shareMessageFailed', unsent); }
 if (tg) {
   tg.ready(); tg.expand();
   if (at('7.7')) tg.disableVerticalSwipes();

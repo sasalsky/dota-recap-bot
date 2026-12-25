@@ -205,7 +205,15 @@ async def test_web_app(tmp_path, monkeypatch):
             await page.wait_for_selector("#friend:enabled")
             assert (await calls())[-1] == ["message", "prepared-1"]
             sent = next(d for m, d in f.calls if m == "savePreparedInlineMessage")
-            assert sent["user_id"] == "5" and "https://recap.test/i/" in sent["result"] and "@recap_bot" in json.loads(sent["result"])["caption"]
+            assert sent["user_id"] == "5" and "https://" not in json.loads(sent["result"])["photo_file_id"] and "photo_url" not in sent["result"]
+            assert "@recap_bot" in json.loads(sent["result"])["caption"]
+            assert [m for m, _ in f.calls if m in ("sendPhoto", "deleteMessage")] == ["sendPhoto", "deleteMessage"]    # в чате следа не осталось
+            await page.evaluate("unsent({ error: 'USER_DECLINED' })")         # закрыл окно сам: молчим
+            assert not await page.evaluate("plain")
+            await page.evaluate("unsent({ error: 'MESSAGE_SEND_FAILED' })")
+            await page.wait_for_selector("text=не отправил картинку")
+            await page.click("#friend")
+            assert (await calls())[-1][0] == "link"                           # запасной путь: ссылка на бота
             for _ in range(12):
                 await page.click("#next")
             await page.wait_for_selector("#screen[alt='Экран 1 из 14']")
@@ -213,8 +221,8 @@ async def test_web_app(tmp_path, monkeypatch):
             await page.wait_for_selector("text=уже удалён")
 
         f.say(f"10003 {YEAR}")                                                # в чате тот же рекап, с кнопкой приложения
-        await until(lambda: cards(f))
-        assert f"https://recap.test/app?c={token_of(cards(f)[0])}" in cards(f)[0]["reply_markup"]
+        await until(lambda: len(cards(f)) == 2)                               # первая картинка: тихая загрузка для «Отправить другу»
+        assert f"https://recap.test/app?c={token_of(cards(f)[1])}" in cards(f)[1]["reply_markup"]
 
 
 async def test_web_app_gestures(tmp_path, monkeypatch):
@@ -353,6 +361,14 @@ async def test_web_app_refuses_strangers(tmp_path, monkeypatch):
         for token, n in ((card.token, 99), (card.token, 0), (card.token, "x"), ("nope", 1), (None, None)):
             async with http.post(server.make_url("/share"), json={"init": good, "token": token, "n": n}) as r:
                 assert r.status == 404
+        f.fail_send = True                                                    # человек не нажимал /start: отправляем по ссылке
+        async with http.post(server.make_url("/share"), json={"init": good, "token": card.token, "n": 1}) as r:
+            assert r.status == 200 and "https://recap.test/i/" in f.calls[-1][1]["result"]
+        f.fail_send = False
+        app.cards.remember(card, "photos", {1: "stale"})
+        f.forget_files = True                                                 # Telegram забыл файл: загружаем заново
+        async with http.post(server.make_url("/share"), json={"init": good, "token": card.token, "n": 2}) as r:
+            assert r.status == 200 and app.cards.get(card.token).photos[1] not in (None, "stale")
         for path in (f"/i/{card.token}/99.jpg", f"/i/{card.token}/0.jpg", "/i/AAAAAAAAAAAA/1.jpg", f"/i/{card.token}/99.webp", "/i/AAAAAAAAAAAA/1.webp", "/i/..%2f..%2fbot.db/1.jpg", "/fonts/../../config.py"):
             async with http.get(server.make_url("").with_path("/", encoded=True).join(__import__("yarl").URL(path, encoded=True))) as r:
                 assert r.status in (403, 404)

@@ -59,6 +59,7 @@ class Fakes:
         self.calls: list[tuple[str, dict]] = []
         self.api_hits: list[str] = []
         self.forget_files = False
+        self.fail_send = False
         self.members: dict[int, str] = {}          # пользователь -> статус в канале
         self.can_see_members = True
         self.posts: list[str] = []                 # посты канала, новые в конце
@@ -130,12 +131,16 @@ class Fakes:
             file = lambda i: {"file_id": f"{kind}-{len(self.calls)}-{i}", "file_unique_id": "u", "width": 1, "height": 1}
             return web.json_response({"ok": True, "result": [
                 msg(i, **({"photo": [file(i)]} if kind == "photo" else {"document": file(i)})) for i in range(len(media))]})
+        if method == "sendPhoto" and self.fail_send:
+            return web.json_response({"ok": False, "error_code": 403, "description": "Forbidden: bot can't initiate conversation with a user"}, status=403)
         if method in ("sendPhoto", "editMessageMedia"):
             raw = data.get("photo") or json.loads(data["media"])["media"]
             if self.forget_files and isinstance(raw, str) and not raw.startswith("attach://"):
                 return web.json_response({"ok": False, "error_code": 400, "description": "Bad Request: wrong file identifier"}, status=400)
             return web.json_response({"ok": True, "result": msg(500, photo=[{"file_id": f"photo-{len(self.calls)}", "file_unique_id": "u", "width": 1, "height": 1}])})
         if method == "savePreparedInlineMessage":
+            if self.forget_files and json.loads(data["result"]).get("photo_file_id") == "stale":
+                return web.json_response({"ok": False, "error_code": 400, "description": "Bad Request: wrong file identifier"}, status=400)
             return web.json_response({"ok": True, "result": {"id": "prepared-1", "expiration_date": 0}})
         if method in ("sendMessage", "editMessageText"):
             return web.json_response({"ok": True, "result": msg(500, text=data.get("text", ""))})

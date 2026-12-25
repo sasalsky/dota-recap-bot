@@ -7,7 +7,8 @@ import time
 from datetime import date
 from pathlib import Path
 
-from aiogram.exceptions import TelegramAPIError
+from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
+from aiogram.types import FSInputFile
 from aiogram.utils.web_app import safe_parse_webapp_init_data
 from aiohttp import web
 from PIL import Image
@@ -108,12 +109,35 @@ class Site:
         """Готовим сообщение для окна «Отправить»."""
         body, user = await self._body(req)
         found = self._screen(str(body.get("token")), str(body.get("n")))
-        result = found and share.result(*found, self.username, self.url)
-        if not result:
+        if not found:
             raise web.HTTPNotFound()
+        if body.get("error"):                 # Telegram не отправил, причину знает только телефон
+            log.warning("«Отправить другу» не сработало на телефоне: %.60r, %.20r", body["error"], body.get("platform"))
+            return web.json_response({})
         try:
-            ready = await self.bot.save_prepared_inline_message(user, result, allow_user_chats=True, allow_group_chats=True, allow_channel_chats=True)
+            try:
+                ready = await self._prepare(user, *found)
+            except TelegramBadRequest:
+                if not found[0].photos[found[1]]:
+                    raise
+                self.cards.forget(found[0], "photos")        # Telegram забыл файл, загружаем заново
+                ready = await self._prepare(user, *found)
         except TelegramAPIError as e:
             log.warning("не подготовил сообщение: %s", e)
             raise web.HTTPBadGateway()
         return web.json_response({"id": ready.id})
+
+    async def _prepare(self, user: int, card: Card, i: int):
+        """Android сам качает картинку по ссылке ещё до окна «Отправить» и не отправит ничего, если наш адрес с телефона не открылся.
+        Поэтому сначала кладём её в Telegram: тихо шлём человеку в чат с ботом и сразу удаляем, дальше хватает file_id."""
+        if not card.photos[i]:
+            try:
+                sent = await self.bot.send_photo(user, FSInputFile(card.path(i)), disable_notification=True)
+                self.cards.remember(card, "photos", {i: sent.photo[-1].file_id})
+                await self.bot.delete_message(user, sent.message_id)
+            except (TelegramAPIError, OSError) as e:      # например, человек ещё не нажимал /start: тогда останется ссылка
+                log.info("не положил картинку в Telegram: %s", e)
+        result = share.result(card, i, self.username, self.url)
+        if not result:
+            raise web.HTTPNotFound()
+        return await self.bot.save_prepared_inline_message(user, result, allow_user_chats=True, allow_group_chats=True, allow_channel_chats=True)
