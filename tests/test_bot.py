@@ -148,10 +148,11 @@ async def test_whole_path(tmp_path, monkeypatch):
             await until(lambda: sum("уже удалён" in d.get("text", "") for m, d in f.calls if m == "answerCallbackQuery") > k)
 
 
-STUB = """window.Telegram = {WebApp: {initData: %s, initDataUnsafe: {user: {is_premium: %s}}, platform: '%s', calls: [],
+STUB = """window.felt = []; window.Telegram = {WebApp: {initData: %s, initDataUnsafe: {user: {is_premium: %s}}, platform: '%s', calls: [],
   isVersionAtLeast: () => true, BackButton: {show() {}, hide() {}, onClick(f) { window.back = f; }},
   shareToStory(...a) { this.calls.push(['story', ...a]); }, shareMessage(...a) { this.calls.push(['message', ...a]); },
   openTelegramLink(...a) { this.calls.push(['link', ...a]); },
+  HapticFeedback: {selectionChanged() { felt.push('tick'); }, impactOccurred(k) { felt.push(k); }, notificationOccurred(k) { felt.push(k); }},
   ready() {}, expand() {}, disableVerticalSwipes() {}, setHeaderColor() {}, setBackgroundColor() {}}};"""
 
 
@@ -213,6 +214,61 @@ async def test_web_app(tmp_path, monkeypatch):
         f.say(f"10003 {YEAR}")                                                # в чате тот же рекап, с кнопкой приложения
         await until(lambda: cards(f))
         assert f"https://recap.test/app?c={token_of(cards(f)[0])}" in cards(f)[0]["reply_markup"]
+
+
+async def test_web_app_gestures(tmp_path, monkeypatch):
+    async with world(tmp_path, monkeypatch, domain="recap.test") as (f, app, renderer):
+        f.players[10003] = ("ok", matches(1, 60, YEAR))
+        card = await app.make(5, 10003, YEAR)
+        async with phone(app, renderer) as (page, base):
+            await page.goto(f"{base}/app?c={card.token}")
+            at = lambda n: page.wait_for_selector(f"#screen[alt='Экран {n} из {len(card)}']")
+            still = lambda: until_async(lambda: page.evaluate("document.querySelectorAll('.card').length === 1"))
+            buzz = lambda: page.evaluate("felt.splice(0)")
+            await at(1)
+            await page.wait_for_timeout(1000)                                 # карточка вылетела на место
+            await buzz()
+
+            async def drag(*xs, pause=0):
+                await page.mouse.move(xs[0], 400)
+                await page.mouse.down()
+                for x in xs[1:]:
+                    await page.mouse.move(x, 400, steps=6)
+                await page.wait_for_timeout(pause)
+                await page.mouse.up()
+                await still()
+
+            await drag(330, 60)                                               # потянули влево: следующий
+            await at(2)
+            assert await buzz() == ["tick"]
+            await drag(60, 330)                                               # вправо: предыдущий
+            await at(1)
+            await drag(200, 160, pause=150)                                   # чуть сдвинули и отпустили: на месте
+            await at(1)
+            await drag(200, 100, 200, pause=150)                              # передумали
+            await at(1)
+            assert await buzz() == ["tick"]
+            await page.click("#next")
+            assert await page.evaluate("getComputedStyle(document.activeElement).outlineStyle") == "none"   # без синей рамки
+            for _ in range(4):                                                # быстрые нажатия не теряются
+                await page.click("#next")
+            await at(6)
+            await still()
+            assert await buzz() == ["tick"] * 5
+            await page.keyboard.press("Tab")                                  # с клавиатуры рамка есть
+            assert await page.evaluate("getComputedStyle(document.activeElement).outlineStyle") == "solid"
+            await page.emulate_media(reduced_motion="reduce")
+            await page.keyboard.press("ArrowLeft")
+            await at(5)
+            assert await page.evaluate("document.querySelectorAll('.card').length") == 1
+
+
+async def until_async(fn, seconds=6):
+    for _ in range(seconds * 20):
+        if await fn():
+            return
+        await asyncio.sleep(.05)
+    raise AssertionError("не дождались")
 
 
 async def test_web_app_outside_phone(tmp_path, monkeypatch):
