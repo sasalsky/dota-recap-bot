@@ -2,6 +2,7 @@
 import asyncio
 import logging
 from datetime import date
+from urllib.parse import urlsplit
 
 import aiohttp
 import aiohttp.web
@@ -336,6 +337,14 @@ async def check_channel(bot: Bot, channel: str):
         log.error("бот не администратор в %s (%s): рекапы никому не выдаются, пока он не увидит подписчиков. Добавь его в администраторы канала, перезапускать не нужно.", channel, status)
 
 
+async def unhook(bot: Bot) -> None:
+    """Если токен подключали к другому сервису, Telegram шлёт сообщения туда, а чат у нас молчит. Забираем их себе."""
+    url = (await bot.get_webhook_info()).url
+    if url:
+        await bot.delete_webhook()
+        log.warning("бот был подключён к другому сервису (%s), отключил. Если чат снова замолчит, смени токен в @BotFather командой /revoke.", urlsplit(url).hostname)
+
+
 async def run(cfg: Config):
     if not cfg.token:
         raise SystemExit("Не задан BOT_TOKEN. Возьми токен у @BotFather и впиши в файл .env")
@@ -368,6 +377,7 @@ async def run(cfg: Config):
             await bot.set_my_commands([BotCommand(command="recap", description="Итоги года по ссылке на профиль"),
                                        BotCommand(command="tz", description="Часовой пояс"),
                                        BotCommand(command="help", description="Как пользоваться")])
+            await unhook(bot)
             log.info("бот запущен")
             await app.dp.start_polling(bot)
         finally:

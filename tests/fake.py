@@ -60,6 +60,7 @@ class Fakes:
         self.api_hits: list[str] = []
         self.forget_files = False
         self.fail_send = False
+        self.webhook = ""                         # чужой сервис, куда Telegram шлёт сообщения
         self.members: dict[int, str] = {}          # пользователь -> статус в канале
         self.can_see_members = True
         self.posts: list[str] = []                 # посты канала, новые в конце
@@ -100,6 +101,8 @@ class Fakes:
         chat = {"id": int(data["chat_id"]) if str(data.get("chat_id", "")).lstrip("-").isdigit() else 1, "type": "private"}
         msg = lambda i, **kw: {"message_id": i, "date": 0, "chat": chat, **kw}
         if method == "getUpdates":
+            if self.webhook:
+                return web.json_response({"ok": False, "error_code": 409, "description": "Conflict: can't use getUpdates method while webhook is active"}, status=409)
             out, self.updates = self.updates, []
             if not out:
                 import asyncio
@@ -112,6 +115,10 @@ class Fakes:
             return web.json_response({"ok": True, "result": {
                 **{k: False for k, v in GetMe.__returning__.model_fields.items() if v.is_required()},
                 "id": 1, "is_bot": True, "first_name": "b", "username": "recap_bot", "supports_inline_queries": True}})
+        if method == "getWebhookInfo":
+            return web.json_response({"ok": True, "result": {"url": self.webhook, "has_custom_certificate": False, "pending_update_count": 0}})
+        if method == "deleteWebhook":
+            self.webhook = ""
         if method == "getChatMember":
             if not self.can_see_members:
                 return web.json_response({"ok": False, "error_code": 400, "description": "Bad Request: member list is inaccessible"}, status=400)
