@@ -1,0 +1,23 @@
+services:
+  bot:
+    build: .
+    env_file: .env
+    restart: unless-stopped
+    init: true
+    shm_size: 512m
+    volumes:
+      - data:/data
+    logging:
+      options: {max-size: 10m, max-file: "3"}
+  # HTTPS для приложения. Запускается, если в .env есть COMPOSE_PROFILES=web
+  https:
+    image: caddy:2
+    profiles: [web]
+    command: caddy reverse-proxy --from ${DOMAIN:-localhost} --to bot:8080
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    volumes:
+      - https:/data
+volumes:
+  data:
+  https:

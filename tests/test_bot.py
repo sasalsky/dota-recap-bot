@@ -1,0 +1,340 @@
+"""Весь путь целиком: сообщение -> OpenDota -> картинки -> альбом. Нужен Chromium."""
+import asyncio
+import io
+import json
+import re
+from contextlib import asynccontextmanager
+from datetime import date
+
+import aiohttp
+import pytest
+from aiogram import Bot
+from aiogram.client.session.aiohttp import AiohttpSession
+from aiogram.client.telegram import TelegramAPIServer
+from aiohttp.test_utils import TestServer
+from fake import Fakes, matches, signed
+from PIL import Image
+
+from recap import nicks, opendota
+from recap.bot import App
+from recap.config import Config
+from recap.render import Renderer
+from recap.service import Service
+from recap.store import Store
+from recap.story import Promo
+from recap.web import Site
+
+YEAR = date.today().year - 1
+
+
+@asynccontextmanager
+async def world(tmp_path, monkeypatch, **cfg):
+    fakes = Fakes()
+    async with TestServer(fakes.app) as server, aiohttp.ClientSession() as http:
+        base = str(server.make_url("")).rstrip("/")
+        monkeypatch.setattr(opendota, "API", base + "/api")
+        monkeypatch.setattr(nicks, "SITE", base)
+        cfg = Config(token="1:x", data_dir=tmp_path, **cfg)
+        renderer = Renderer(http, tmp_path, 2, cfg.chromium_path)
+
+        async def image(kind, key):            # вместо картинок Steam рисуем квадраты
+            if key == "brand_new":
+                return None
+            Image.new("RGBA", (90, 90), "red").save(tmp_path / kind / (key + (".webp" if kind == "hero" else ".png")))
+            return key
+
+        monkeypatch.setattr(renderer, "_image", image)
+        renderer.bot = "recap_bot"
+        api = opendota.OpenDota(http, tmp_path, key="k")
+        bot = Bot("1:x", session=AiohttpSession(api=TelegramAPIServer.from_base(base)))
+        app = App(cfg, bot, Store(tmp_path / "bot.db"), Service(api, renderer, Promo(cfg.channel) if cfg.channel else None,
+                                                                     nicks.Nicks(http, cfg.channel) if cfg.channel else None), "recap_bot")
+        task = asyncio.create_task(app.dp.start_polling(bot, handle_signals=False))
+        try:
+            yield fakes, app, renderer
+        finally:
+            await app.dp.stop_polling()
+            await task
+            await renderer.close()
+
+
+async def until(fn, seconds=12):  # опрос вместо пауз
+    for _ in range(seconds * 20):
+        if fn():
+            return
+        await asyncio.sleep(.05)
+    raise AssertionError("не дождались")
+
+
+def texts(f):
+    return [d["text"] for m, d in f.calls if m in ("sendMessage", "editMessageText")]
+
+
+def albums(f):
+    return [d for m, d in f.calls if m == "sendMediaGroup"]
+
+
+def cards(f):
+    return [d for m, d in f.calls if m == "sendPhoto"]
+
+
+def token_of(d):
+    return re.search(r"a:([\w-]{12}):0", d["reply_markup"])[1]
+
+
+async def test_whole_path(tmp_path, monkeypatch):
+    async with world(tmp_path, monkeypatch) as (f, app, renderer):
+        f.players[777] = ("<script>alert(1)</script>", matches(1, 150, YEAR) + matches(2, 100, YEAR - 1))
+        f.say("/start")
+        await until(lambda: texts(f))
+        f.say(f"https://www.dotabuff.com/players/777 {YEAR}")
+        await until(lambda: cards(f))
+        first = cards(f)[0]
+        assert "<script>" in first["caption"] and "Сделай свой рекап в @recap_bot" in first["caption"]    # уходит обычным текстом
+        assert min(renderer.last_scale) > .85
+        token, n = token_of(first), int(re.search(r"1 из (\d+)", first["reply_markup"])[1])
+        assert 10 < n <= 13 and f'"query":"{token}-0"' in first["reply_markup"].replace(" ", "")
+        assert "web_app" not in first["reply_markup"]                         # без домена приложения нет
+
+        edits = lambda: [d for m, d in f.calls if m == "editMessageMedia"]
+        f.press(f"p:{token}:1")                                               # листаем вперёд и назад по кругу
+        await until(edits)
+        f.press(f"p:{token}:{n - 1}")
+        await until(lambda: len(edits()) == 2)
+        assert f"2 из {n}" in edits()[0]["reply_markup"] and f"{n} из {n}" in edits()[1]["reply_markup"]
+        assert all("@recap_bot" in json.loads(d["media"])["caption"] for d in edits())
+
+        answers = lambda: [json.loads(d["results"]) for m, d in f.calls if m == "answerInlineQuery"]
+        await until(lambda: app.cards.get(token).photos[1])
+        for text in (f"{token}-1", "", "abc-1", f"{token}-99", f"{token}-x"):
+            f.ask(text)
+            k = len(answers())
+            await until(lambda: len(answers()) > k)
+        good, *bad = answers()
+        assert good[0]["photo_file_id"] == app.cards.get(token).photos[1] and "@recap_bot" in good[0]["caption"]
+        assert "https://t.me/recap_bot" in json.dumps(good[0]) and bad == [[]] * 4
+
+        f.press(f"a:{token}:0")                                               # все картинки
+        await until(lambda: len(albums(f)) == 2)
+        await until(lambda: not app.busy)
+        f.press(f"a:{token}:1")                                               # файлами
+        await until(lambda: len(albums(f)) == 4)
+        docs = albums(f)[2:]
+        files = [v for a in docs for v in a.values() if isinstance(v, bytes)]
+        assert json.loads(docs[0]["media"])[0]["type"] == "document" and len(files) == n
+        assert all(Image.open(io.BytesIO(x)).size == (1080, 1920) for x in files)
+
+        f.say(f"777777 {YEAR}")                                               # такого игрока нет
+        await until(lambda: any("Не нахожу" in t for t in texts(f)))
+        await until(lambda: not app.busy)
+        hits = len(f.api_hits)
+        f.say(f"https://www.opendota.com/players/777 {YEAR}")                 # повтор: берём готовое
+        await until(lambda: len(cards(f)) == 2)
+        assert len(f.api_hits) == hits and not cards(f)[1]["photo"].startswith("attach://")
+
+        await until(lambda: not app.busy)
+        f.forget_files = True                                                 # Telegram забыл файлы
+        f.say(f"https://www.opendota.com/players/777 {YEAR}")
+        await until(lambda: len(cards(f)) == 4)
+        assert len(f.api_hits) == hits and cards(f)[3]["photo"].startswith("attach://")
+        f.forget_files = False
+
+        for path in (tmp_path / "img" / token).iterdir():                     # картинки уже удалены с диска
+            path.unlink()
+        app.cards.forget(app.cards.get(token), "photos")
+        for junk in (f"p:{token}:3", "p:zzz:1", "p:", f"p:{token}:-1"):
+            k = sum("уже удалён" in d.get("text", "") for m, d in f.calls if m == "answerCallbackQuery")
+            f.press(junk)
+            await until(lambda: sum("уже удалён" in d.get("text", "") for m, d in f.calls if m == "answerCallbackQuery") > k)
+
+
+STUB = """window.Telegram = {WebApp: {initData: %s, initDataUnsafe: {user: {is_premium: %s}}, platform: '%s', calls: [],
+  isVersionAtLeast: () => true, BackButton: {show() {}, hide() {}, onClick(f) { window.back = f; }},
+  shareToStory(...a) { this.calls.push(['story', ...a]); }, shareMessage(...a) { this.calls.push(['message', ...a]); },
+  openTelegramLink(...a) { this.calls.push(['link', ...a]); },
+  ready() {}, expand() {}, disableVerticalSwipes() {}, setHeaderColor() {}, setBackgroundColor() {}}};"""
+
+
+@asynccontextmanager
+async def phone(app, renderer, platform="android", premium=False):
+    """Приложение на экране телефона. Вместо Telegram заглушка, которая записывает вызовы."""
+    async with TestServer(Site(app).app) as server:
+        browser = await renderer._ready()
+        page = await browser.new_page(viewport={"width": 390, "height": 760}, has_touch=True)
+        page.set_default_timeout(15_000)
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+        await page.route("https://telegram.org/**", lambda r: r.fulfill(content_type="text/javascript", body=STUB % (
+            json.dumps(signed(premium=premium)), str(premium).lower(), platform)))
+        yield page, str(server.make_url("")).rstrip("/")
+        await page.close()
+        assert not errors
+
+
+async def test_web_app(tmp_path, monkeypatch):
+    async with world(tmp_path, monkeypatch, channel="@nicks", domain="recap.test") as (f, app, renderer):
+        f.players[10003] = ("ok", matches(1, 200, YEAR) + matches(2, 100, YEAR - 1))
+        async with phone(app, renderer) as (page, base):
+            calls = lambda: page.evaluate("Telegram.WebApp.calls")
+            await page.goto(base + "/app")
+            await page.fill("#text", "привет")
+            await page.click("form button")
+            await page.wait_for_selector("text=Не вижу здесь профиля")
+            await page.fill("#text", "dotabuff.com/players/10003")
+            await page.select_option("#year", str(YEAR))
+            await page.click("form button")
+            await page.wait_for_selector("text=подпишись на @nicks")          # сначала подписка
+            assert not f.api_hits
+            await page.click("#sub")
+            assert (await calls())[-1] == ["link", "https://t.me/nicks"]
+            f.members[5] = "member"
+            await page.click("#done")
+            await page.wait_for_selector("#screen[alt='Экран 1 из 14']")
+
+            await page.click("#next")
+            await page.click("#next")
+            await page.click("#story")
+            kind, url, more = (await calls())[-1]
+            assert kind == "story" and url.endswith("/3.jpg") and more == {"text": "Сделай свой рекап в @recap_bot"}
+            async with aiohttp.ClientSession() as http, http.get(url) as r:   # эту картинку заберёт Telegram
+                assert r.content_type == "image/jpeg" and Image.open(io.BytesIO(await r.read())).size == (1080, 1920)
+            await page.click("#friend")
+            await page.wait_for_selector("#friend:enabled")
+            assert (await calls())[-1] == ["message", "prepared-1"]
+            sent = next(d for m, d in f.calls if m == "savePreparedInlineMessage")
+            assert sent["user_id"] == "5" and "https://recap.test/i/" in sent["result"] and "@recap_bot" in json.loads(sent["result"])["caption"]
+            for _ in range(12):
+                await page.click("#next")
+            assert await page.get_attribute("#screen", "alt") == "Экран 1 из 14"
+            await page.goto(base + "/app?c=AAAAAAAAAAAA")
+            await page.wait_for_selector("text=уже удалён")
+
+        f.say(f"10003 {YEAR}")                                                # в чате тот же рекап, с кнопкой приложения
+        await until(lambda: cards(f))
+        assert f"https://recap.test/app?c={token_of(cards(f)[0])}" in cards(f)[0]["reply_markup"]
+
+
+async def test_web_app_outside_phone(tmp_path, monkeypatch):
+    async with world(tmp_path, monkeypatch, domain="recap.test") as (f, app, renderer):
+        f.players[10003] = ("ok", matches(1, 60, YEAR))
+        card = await app.make(5, 10003, YEAR)
+        async with phone(app, renderer, "tdesktop") as (page, base):
+            await page.goto(f"{base}/app?c={card.token}")
+            await page.click("#story")
+            await page.wait_for_selector("text=выкладываются с телефона")
+        async with phone(app, renderer, "ios", premium=True) as (page, base):
+            await page.goto(f"{base}/app?c={card.token}")
+            await page.click("#story")
+            assert (await page.evaluate("Telegram.WebApp.calls"))[0][2]["widget_link"]["url"] == "https://t.me/recap_bot"
+
+
+async def test_web_app_refuses_strangers(tmp_path, monkeypatch):
+    async with world(tmp_path, monkeypatch, domain="recap.test") as (f, app, _), TestServer(Site(app).app) as server, aiohttp.ClientSession() as http:
+        f.players[10003] = ("ok", matches(1, 60, YEAR))
+        card = await app.make(5, 10003, YEAR)
+        good = signed()
+        for init in ("", "user=1", signed(token="2:y"), signed(age=2 * 86400), good.replace("%3A+5", "%3A+6")):
+            for path in ("/share", "/make"):
+                async with http.post(server.make_url(path), json={"init": init, "token": card.token, "n": 1, "text": "10003"}) as r:
+                    assert r.status == 403
+        for body in (b"", b"[]", b"null"):
+            async with http.post(server.make_url("/share"), data=body) as r:
+                assert r.status == 403
+        for token, n in ((card.token, 99), (card.token, 0), (card.token, "x"), ("nope", 1), (None, None)):
+            async with http.post(server.make_url("/share"), json={"init": good, "token": token, "n": n}) as r:
+                assert r.status == 404
+        for path in (f"/i/{card.token}/99.jpg", f"/i/{card.token}/0.jpg", "/i/AAAAAAAAAAAA/1.jpg", "/i/..%2f..%2fbot.db/1.jpg", "/fonts/../../config.py"):
+            async with http.get(server.make_url("").with_path("/", encoded=True).join(__import__("yarl").URL(path, encoded=True))) as r:
+                assert r.status in (403, 404)
+
+
+async def test_errors_and_limits(tmp_path, monkeypatch):
+    async with world(tmp_path, monkeypatch, daily_limit=1) as (f, app, _):
+        f.players[1001] = ("Закрытый", [])
+        f.players[10002] = ("a & <b>", matches(1, 5, YEAR))
+        f.players[10003] = ("ok", matches(1, 30, YEAR))
+        for text, want in (("привет", "Не вижу"), ("dotabuff.com/players/1001", "закрыта история"), (f"10002 {YEAR}", "хотя бы 20"),
+                           ("10003 2011", "Могу собрать"), ("10003 2099", "Могу собрать"), ("/tz", "часовой пояс")):
+            n = len(texts(f))
+            f.say(text)
+            await until(lambda: any(want in t for t in texts(f)[n:]))
+            await until(lambda: not app.busy)
+        f.press("tz:7")
+        await until(lambda: any("UTC+7" in t for t in texts(f)))
+        assert app.store.tz(5, 3) == 7
+        for junk in ("tz:zzz", "tz:999", "r:1", "r:a:b"):
+            f.press(junk)
+        assert app.store.tz(5, 3) == 7
+        f.say(f"10003 {YEAR}")                                                # ошибки выше лимит не потратили
+        await until(lambda: cards(f))
+        await until(lambda: not app.busy)
+        f.say(f"10003 {YEAR - 1}")
+        await until(lambda: any("лимит" in t for t in texts(f)), 3)
+
+
+async def test_nicks_reach_the_slide(tmp_path, monkeypatch):
+    async with world(tmp_path, monkeypatch, channel="@nicks") as (f, app, renderer):
+        n = app.service.nicks
+        assert await n.load() is False and n.pick("x") == nicks.SPARE        # канал не открылся
+        f.posts = [f"Nick_{i}" for i in range(1, 51)]
+        assert await n.load() is True
+        assert f.pages_seen == ["", "", "31", "11", "1"] and len(n.pool) == 50
+        f.posts = []
+        assert await n.load() is False and len(n.pool) == 50                 # прежние ники остаются
+        seen, html = [], renderer.html
+
+        async def spy(slides):
+            seen.append(slides[-1].data["nicks"])
+            return await html(slides)
+
+        monkeypatch.setattr(renderer, "html", spy)
+        for who in (10001, 10002):
+            f.players[who] = ("ok", matches(who, 60, YEAR))
+            await app.service.recap(who, YEAR, 3)
+        assert seen[0] != seen[1] and all(x in n.pool for four in seen for x in four)
+
+
+async def test_channel_gate(tmp_path, monkeypatch):
+    async with world(tmp_path, monkeypatch, channel="@nicks") as (f, app, _):
+        f.players[10003] = ("ok", matches(1, 200, YEAR) + matches(2, 100, YEAR - 1))
+        f.say("/start")
+        await until(lambda: any("@nicks" in t for t in texts(f)))
+        f.say(f"10003 {YEAR}")
+        await until(lambda: any("подпишись на @nicks" in t for t in texts(f)))
+        ask = next(d["reply_markup"] for m, d in f.calls if m == "sendMessage" and "подпишись" in d["text"])
+        assert "https://t.me/nicks" in ask and f"s:10003:{YEAR}" in ask
+        await until(lambda: not app.busy)
+        alerts = lambda: [d for m, d in f.calls if m == "answerCallbackQuery" and "Пока не вижу" in d.get("text", "")]
+        f.press(f"s:10003:{YEAR}")                          # нажал «Готово», но не подписался
+        await until(alerts)
+        assert not cards(f) and not f.api_hits                # до подписки OpenDota не трогаем
+        f.members[5] = "member"
+        f.press(f"s:10003:{YEAR}")
+        await until(lambda: cards(f))
+        assert "1 из 14" in cards(f)[0]["reply_markup"] and "https://t.me/nicks" in cards(f)[0]["reply_markup"]
+
+        await until(lambda: not app.busy)
+        f.members[5] = "left"                                 # отписался: готовый рекап тоже закрыт
+        f.say(f"10003 {YEAR}")
+        await until(lambda: sum("подпишись" in t for t in texts(f)) == 2)
+        assert len(cards(f)) == 1
+
+
+@pytest.mark.parametrize("status, ok", [("creator", True), ("administrator", True), ("member", True), ("restricted-in", True),
+                                        ("restricted-out", False), ("left", False), ("kicked", False)])
+async def test_member_statuses(tmp_path, monkeypatch, status, ok):
+    async with world(tmp_path, monkeypatch, channel="@nicks") as (f, app, _):
+        f.members[5] = status
+        assert await app.is_member(5) is ok
+        f.can_see_members = False                             # бота убрали из админов: не блокируем людей
+        assert await app.is_member(5) is True
+
+
+@pytest.mark.parametrize("nick", ["Ж" * 32, "W" * 32, "очень длинный ник из слов дота", "天鸽 🐸 ひらがな", "A-B-C-D-E-F-G-H"])
+async def test_layout_survives_nicks(tmp_path, monkeypatch, nick):
+    async with world(tmp_path, monkeypatch) as (f, app, renderer):
+        f.players[777] = (nick, matches(3, 400, YEAR, heroes=40) + matches(4, 300, YEAR - 1, focus=0))
+        recap = await app.service.recap(777, YEAR, 3)
+        assert len(recap.images) >= 11 and min(renderer.last_scale) > .8
+        (tmp_path / "cover.jpg").write_bytes(recap.images[0][1])

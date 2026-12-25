@@ -1,0 +1,55 @@
+<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Рекап года в Dota 2</title><link rel="stylesheet" href="/fonts/fonts.css">
+<style>
+:root{--ink:#150b14;--red:#ff4a2b;--lime:#c9f53a;--pink:#ffb5de;--blue:#2c3cff;--cream:#fff3dc;
+ --top:calc(var(--tg-safe-area-inset-top,0px) + var(--tg-content-safe-area-inset-top,0px));--low:var(--tg-safe-area-inset-bottom,0px)}
+*{box-sizing:border-box;margin:0;min-width:0}[hidden]{display:none!important}
+html,body{height:100%}
+body{background:var(--ink);color:var(--cream);font:500 16px/1.4 "Roboto Flex",system-ui,sans-serif;overflow:hidden}
+button,input,select{font:inherit;border:0;border-radius:16px;min-height:54px;padding:8px 16px;color:var(--ink)}
+button{font-weight:900;cursor:pointer;background:var(--lime)}button:active{opacity:.8}button:disabled{opacity:.55}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+section{height:var(--tg-viewport-stable-height,100%)}
+/* первый экран */
+#home{background:var(--red);color:var(--ink);overflow:auto;display:grid;align-content:center;gap:18px;padding:calc(24px + var(--top)) 20px calc(24px + var(--low));position:relative}
+h1{font-weight:1000;font-stretch:151%;font-size:clamp(30px,10.4vw,46px);line-height:.96;letter-spacing:-.03em;text-wrap:balance}
+form{display:grid;grid-template-columns:1fr auto;gap:10px;max-width:520px;width:100%}
+input{grid-column:1/-1;width:100%;background:var(--cream);font-size:16px}input::placeholder{color:#6d5a66}
+select{background:var(--cream);font-weight:800}form button{background:var(--ink);color:var(--lime)}
+#home p{max-width:34em;text-wrap:pretty}
+#msg{background:var(--ink);color:var(--cream);border-radius:16px;padding:14px 16px;display:grid;gap:12px;max-width:520px;white-space:pre-line;overflow-wrap:anywhere}
+#join{display:grid;grid-template-columns:1fr 1fr;gap:10px}#join button+button{background:var(--cream)}
+/* сборка */
+#wait{background:var(--lime);color:var(--ink);display:grid;place-content:center;justify-items:center;gap:26px;padding:24px;text-align:center}
+#wait h2{font-weight:1000;font-stretch:151%;font-size:clamp(24px,8vw,34px);line-height:1;letter-spacing:-.03em;text-wrap:balance}
+.eq{display:flex;align-items:flex-end;gap:7px;height:110px}.eq i{width:20px;height:100%;border-radius:6px;background:var(--ink);transform-origin:50% 100%;animation:eq 1s ease-in-out infinite alternate}
+.eq i:nth-child(2){animation-delay:-.7s;background:var(--red)}.eq i:nth-child(3){animation-delay:-.3s}.eq i:nth-child(4){animation-delay:-.9s;background:var(--blue)}.eq i:nth-child(5){animation-delay:-.5s}
+@keyframes eq{from{transform:scaleY(.2)}}
+@media (prefers-reduced-motion:reduce){.eq i{animation-duration:4s}}
+/* просмотр */
+#show{display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:10px;padding:calc(10px + var(--top)) 12px calc(12px + var(--low));-webkit-user-select:none;user-select:none}
+#bar{display:flex;gap:4px}#bar i{flex:1;height:4px;border-radius:2px;background:rgb(255 243 220/.28)}#bar i.on{background:var(--cream)}
+#view{position:relative;min-height:0;touch-action:pan-y}
+#view img{position:absolute;inset:0;margin:auto;max-width:100%;max-height:100%;border-radius:18px}
+#view button{position:absolute;top:0;bottom:0;width:50%;height:100%;background:none;border-radius:18px}#prev{left:0}#next{right:0}
+#view button:focus-visible{outline-offset:-3px}
+#go{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%;max-width:520px;justify-self:center}#friend{background:var(--cream)}
+#note{position:fixed;left:16px;right:16px;bottom:calc(84px + var(--low));margin:auto;max-width:480px;padding:12px 16px;border-radius:14px;background:var(--cream);color:var(--ink);text-align:center;font-weight:700}
+</style></head><body data-recap="{{data}}">
+<section id="home" hidden>
+ <h1>Твой год в Dota 2</h1>
+ <p>Вставь ссылку на профиль в Dotabuff или OpenDota. Соберу итоги года, которыми можно поделиться.</p>
+ <form id="form"><input id="text" name="text" required maxlength="300" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go"
+  aria-label="Ссылка на профиль или ID" placeholder="dotabuff.com/players/123456789"><select id="year" aria-label="Год"></select><button>Собрать рекап</button></form>
+ <div id="msg" role="alert" hidden><span id="err"></span><div id="join" hidden><button type="button" id="sub">Подписаться</button><button type="button" id="done">Готово</button></div></div>
+</section>
+<section id="wait" role="status" hidden><div class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div><h2 id="step">Смотрю твои катки</h2></section>
+<section id="show" hidden>
+ <div id="bar" aria-hidden="true"></div>
+ <div id="view"><img id="screen" alt=""><button id="prev" aria-label="Предыдущий экран"></button><button id="next" aria-label="Следующий экран"></button></div>
+ <div id="go"><button id="story">В историю</button><button id="friend">Отправить другу</button></div>
+</section>
+<p id="note" role="status" hidden></p>
+<script src="https://telegram.org/js/telegram-web-app.js"></script><script src="/app.js"></script>
+</body></html>

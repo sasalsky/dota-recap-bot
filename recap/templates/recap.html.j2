@@ -1,0 +1,93 @@
+{#- Все слайды 432×768 друг под другом. Скриптов нет, любые внешние строки экранируются. -#}
+{%- macro pic(key, cls="art") %}{% if key in images %}<img class="{{ cls }}" src="/hero/{{ key }}.webp" alt="">{% endif %}{% endmacro -%}
+{%- macro pairs(items) %}<div class="pair">{% for a, b in items %}<div><strong>{{ a }}</strong><span>{{ b }}</span></div>{% endfor %}</div>{% endmacro -%}
+{%- macro paras(s) %}{% for p in s.text %}<p>{{ p }}</p>{% endfor %}{% endmacro -%}
+{%- macro rows(items, cls="") %}<ol class="rows {{ cls }}">{% for r in items %}<li style="--c:var(--{{ r.color }})">
+{%- if r.item %}{% if r.item in item_images %}<img class="item" src="/item/{{ r.item }}.png" alt="">{% else %}<span></span>{% endif %}{% elif r.art %}{% if r.art in images %}<img src="/hero/{{ r.art }}.webp" alt="">{% else %}<span></span>{% endif %}{% endif -%}
+<div><b>{{ r.name }}</b><i style="width:{{ r.width }}%"></i></div><em><strong>{{ r.value }}</strong>{{ r.note }}</em></li>{% endfor %}</ol>{% endmacro -%}
+<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; font-src 'self'; style-src 'self' 'unsafe-inline'">
+<link rel="stylesheet" href="/fonts/fonts.css">
+<style>
+:root{--ink:#150b14;--red:#ff4a2b;--lime:#c9f53a;--pink:#ffb5de;--blue:#2c3cff;--cream:#fff3dc}
+*{box-sizing:border-box;min-width:0;margin:0;padding:0}
+body{width:432px;font:500 16px/1.4 "Roboto Flex","Noto Sans","Noto Sans CJK SC","Noto Color Emoji",Arial,sans-serif}
+ol,ul{list-style:none}b{font-weight:900}
+section{width:432px;height:768px;position:relative;overflow:hidden;background:var(--g);color:var(--f);display:grid;align-content:center}
+.in{position:relative;padding:28px 21px;display:grid;gap:14px;transform-origin:50% 50%}
+.t{display:grid;gap:12px}
+.bg{position:absolute;left:0;bottom:0;width:432px;height:461px}
+h2{font-weight:1000;font-stretch:151%;line-height:.98;letter-spacing:-.03em;font-size:36px;text-wrap:balance;overflow-wrap:anywhere}
+h2.long{font-size:30px}.nb{white-space:nowrap}
+p{text-wrap:pretty;overflow-wrap:anywhere}.fine{font-size:14px;opacity:.85}
+.big{font-weight:1000;font-stretch:25%;line-height:.8;letter-spacing:-.01em;font-size:154px;white-space:nowrap}
+.big small{font-size:26px;font-stretch:140%;letter-spacing:-.03em;margin-left:.2em}
+.big.s{font-size:120px}
+.art{display:block;justify-self:center;height:292px;max-width:372px;object-fit:contain}
+.s-best .art{height:215px}.s-solo .art{height:280px}
+.cols{display:flex;align-items:flex-end;gap:4px;height:154px}
+.cols li{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;text-align:center;font-weight:800;font-size:14px;line-height:1.5}
+.cols i{background:var(--ink);border-radius:6px 6px 0 0}.cols .hot i{background:var(--red)}
+.dial{justify-self:center;width:290px;height:290px}.dial text{font:900 19px "Roboto Flex",sans-serif;fill:var(--cream);text-anchor:middle}
+.rows{display:grid;gap:7px}
+.rows li{display:grid;grid-template-columns:56px minmax(0,1fr) auto;gap:14px;align-items:center}
+.items li{grid-template-columns:72px minmax(0,1fr) auto}.plain li{grid-template-columns:minmax(0,1fr) auto}
+.rows img{width:100%;aspect-ratio:1;border-radius:50%;object-fit:cover;object-position:50% 0;background:var(--c)}
+.rows .item{border-radius:8px;aspect-ratio:88/64}
+.rows b{display:block;font-weight:1000;font-stretch:125%;font-size:17px;line-height:1.15;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rows i{display:block;height:12px;margin-top:5px;background:var(--c);border-radius:0 12px 12px 0}
+.rows em{font-style:normal;text-align:right;font-size:14px;line-height:1.25}
+.rows strong{display:block;font-weight:1000;font-stretch:40%;font-size:32px;line-height:.95}
+.half{position:absolute;inset:0;left:50%;background:var(--lime)}
+.duo{display:grid;grid-template-columns:1fr 1fr;gap:21px}
+.duo figure{display:grid;justify-items:center;text-align:center;gap:8px;align-content:end}
+.duo img{height:190px;max-width:100%;object-fit:contain;object-position:50% 100%}
+.duo .n{font-weight:1000;font-stretch:25%;font-size:130px;line-height:.8}
+.note{justify-self:center;text-align:center;text-wrap:balance;background:var(--ink);color:var(--cream);padding:12px 20px;border-radius:18px}
+.pair{display:grid;gap:10px}.pair div{display:grid;grid-template-columns:auto minmax(0,1fr);gap:14px;align-items:center}
+.pair strong{font-weight:1000;font-stretch:40%;font-size:38px;line-height:.95;white-space:nowrap}.pair span{font-size:15px;line-height:1.25}
+.s-solo .pair{grid-template-columns:auto 1fr;gap:26px}
+.stack{display:grid;gap:15px}.stack li{display:flex;align-items:baseline;gap:.5em;font-weight:800;font-size:18px;font-stretch:125%}
+.stack strong{font-weight:1000;font-stretch:25%;font-size:88px;line-height:.8;white-space:nowrap}
+.roll{display:block;width:390px;height:262px;overflow:visible}
+.roll text{font:800 14px "Roboto Flex",sans-serif;fill:var(--ink);paint-order:stroke;stroke:var(--cream);stroke-width:5px;stroke-linejoin:round}
+.games{display:grid;gap:10px}
+.games li{padding-top:10px;border-top:2px solid;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;font-size:15px;line-height:1.35}
+.games b{font-size:17px}.games span{grid-column:1/-1}
+.card{background:var(--red);color:var(--ink);border-radius:26px;overflow:hidden;padding:0 22px 22px;display:grid;gap:14px}
+.card h2{font-size:32px}.card h2.long{font-size:24px}
+.card .top{display:grid;grid-template-columns:1fr 1fr;align-items:end;height:184px;margin:0 -22px;padding:0 18px;background:var(--lime)}
+.card .top img{height:169px;max-width:100%;object-fit:contain;object-position:50% 100%;justify-self:center}
+.card dl{display:grid;grid-template-columns:1fr 1fr;gap:10px 18px}.card dt{font-size:14px;font-weight:600}
+.card dd{font-weight:1000;font-stretch:110%;font-size:17px;line-height:1.2;overflow-wrap:anywhere}.card .xl{font-stretch:30%;font-size:48px;line-height:.9}
+.tags{position:relative;height:330px}.tags .art{position:absolute;left:66px;bottom:0;width:260px;height:290px}
+.tags span{position:absolute;padding:7px 13px;border-radius:12px;background:var(--ink);color:var(--cream);font-weight:800;font-size:17px;line-height:1.2;white-space:nowrap}
+.tags span:nth-of-type(1){left:0;top:2px;transform:rotate(-7deg);background:var(--red);color:var(--ink);font-size:22px}
+.tags span:nth-of-type(2){right:0;top:34px;transform:rotate(5deg);background:var(--blue)}
+.tags span:nth-of-type(3){left:0;bottom:84px;transform:rotate(-4deg);background:var(--cream);color:var(--ink)}
+.tags span:nth-of-type(4){right:0;bottom:22px;transform:rotate(4deg)}
+.go{justify-self:stretch;text-align:center;background:var(--ink);color:var(--lime);border-radius:22px;padding:16px 10px 19px;font-weight:1000;font-stretch:125%;letter-spacing:-.02em;line-height:1;white-space:nowrap}
+.sign{padding-bottom:58px}.me{position:absolute;left:0;right:0;bottom:24px;margin:auto;width:max-content;padding:8px 18px 9px;border-radius:99px;background:var(--ink);color:var(--cream);font-weight:600;line-height:1.2;white-space:nowrap}.me.light{background:var(--cream);color:var(--ink)}
+</style></head><body>
+{% for s in slides %}<section class="s-{{ s.kind }}{% if bot %} sign{% endif %}" style="--g:var(--{{ s.ground }});--f:var(--{{ s.ink }})">
+{%- if s.bands %}{{ svg.bands(*s.bands) }}{% endif %}{% if s.kind == "duo" %}<div class="half"></div>{% endif %}
+{%- set head %}<h2{% if s.title|striptags|length > 34 %} class="long"{% endif %}>{{ s.title }}</h2>{% endset %}
+{%- set fine %}{% if s.fine %}<p class="fine">{{ s.fine }}</p>{% endif %}{% endset %}
+<div class="in">
+{%- if s.kind == "art" %}<div class="t">{{ head }}{% if s.data.pair_first %}{{ pairs(s.data.pair) }}{% endif %}{{ paras(s) }}{% if s.data.pair and not s.data.pair_first %}{{ pairs(s.data.pair) }}{% endif %}</div>{{ pic(s.art) }}
+{%- elif s.kind == "time" %}<div class="t">{{ head }}<div class="big">{{ s.data.value }}<small>{{ s.data.unit }}</small></div><p>{{ s.text[0] }}</p></div>
+<ol class="cols">{% for b in s.data.bars %}<li{% if b.hot %} class="hot"{% endif %}>{{ b.n }}<i style="height:{{ b.h }}%"></i>{{ b.label }}</li>{% endfor %}</ol><p>{{ s.text[1] }}</p>{{ fine }}
+{%- elif s.kind == "clock" %}<div class="t">{{ head }}{{ paras(s) }}{{ fine }}</div>{{ svg.dial(s.data) }}
+{%- elif s.kind == "duo" %}<div style="text-align:center">{{ head }}</div><div class="duo">{% for h in s.data.pair %}<figure>{{ pic(h.art, "") }}<span class="n">{{ h.n }}</span><figcaption><b>{{ h.name }}</b><br>{{ h.info }}</figcaption></figure>{% endfor %}</div><p class="note">{{ s.text[0] }}</p>
+{%- elif s.kind == "solo" %}<div class="t">{{ head }}<div class="big s">{{ s.data.value }}<small>{{ s.data.unit }}</small></div>{{ paras(s) }}{{ pairs(s.data.pair) }}</div>{{ pic(s.art) }}
+{%- elif s.kind == "rows" %}<div class="t">{{ head }}{{ paras(s) }}{{ fine }}</div>{{ rows(s.data.rows, "items" if s.data.rows[0].item else "") }}
+{%- elif s.kind == "mates" %}<div class="t">{{ head }}<div class="big">{{ s.data.value }}<small>{{ s.data.unit }}</small></div>{{ paras(s) }}</div>{{ rows(s.data.rows, "plain") }}
+{%- elif s.kind == "curve" %}{{ head }}{{ svg.roll(s.data) }}{{ pairs(s.data.pair) }}
+{%- elif s.kind == "fights" %}<ul class="stack">{% for n, w, c in s.data.big %}<li><strong style="color:var(--{{ c }})">{{ n }}</strong> {{ w }}</li>{% endfor %}</ul><div class="t">{{ head }}{{ paras(s) }}</div>
+{%- elif s.kind == "best" %}<div class="t">{{ head }}{{ paras(s) }}<ul class="games">{% for a, b, c in s.data.records %}<li><b>{{ a }}</b><u>{{ b }}</u><span>{{ c }}</span></li>{% endfor %}</ul></div>{{ pic(s.art) }}
+{%- elif s.kind == "invite" %}{{ head }}<div class="tags">{{ pic(s.art) }}{% for n in s.data.nicks %}<span>{{ n }}</span>{% endfor %}</div>
+<div class="go" style="font-size:{{ [48, (520 / s.data.channel|length)|int]|min }}px">{{ s.data.channel }}</div>
+{%- elif s.kind == "summary" %}<div class="card"><div class="top">{% for a in s.data.art %}{{ pic(a, "") }}{% endfor %}</div><h2{% if s.data.nick|length > 16 %} class="long"{% endif %}>{{ s.data.nick }} {{ s.data.year }}</h2>
+<dl>{% for k, v, xl in s.data.cells %}<div><dt>{{ k }}</dt><dd{% if xl %} class="xl"{% endif %}>{{ v }}</dd></div>{% endfor %}</dl></div><div class="t">{{ head }}{{ paras(s) }}{{ fine }}</div>
+{%- endif %}</div>{% if bot %}<div class="me{% if s.ground in ("ink", "red", "blue") %} light{% endif %}" style="font-size:{{ [16, (640 / (18 + bot|length))|int]|min }}px">Сделай свой рекап в <b>@{{ bot }}</b></div>{% endif %}</section>
+{% endfor %}</body></html>
