@@ -55,7 +55,7 @@ class Renderer:
         async with self._start:
             if not self._browser or not self._browser.is_connected():
                 self._pw = self._pw or await async_playwright().start()
-                self._browser = await self._pw.chromium.launch(executable_path=self.chromium or None)
+                self._browser = await self._pw.chromium.launch(executable_path=self.chromium or None, args=["--disable-dev-shm-usage"])    # /dev/shm на хостингах бывает всего 64 МБ
             return self._browser
 
     async def close(self):

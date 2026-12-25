@@ -6,7 +6,8 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY recap recap
+COPY start.sh /start.sh
 RUN mkdir /data && chown pwuser /data
 ENV DATA_DIR=/data PYTHONUNBUFFERED=1
-USER pwuser
+ENTRYPOINT ["sh", "/start.sh"]
 CMD ["python", "-m", "recap"]

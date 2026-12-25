@@ -1,0 +1,10 @@
+# Настройки для хостинга Amvera. На своём сервере не нужны.
+meta:
+  environment: docker
+  toolchain:
+    name: docker
+build:
+  dockerfile: Dockerfile
+run:
+  persistenceMount: /data
+  containerPort: 8080
