@@ -39,11 +39,15 @@ select{background:var(--cream);font-weight:800}form button{background:var(--ink)
 #bar i::after{content:"";display:block;height:100%;border-radius:2px;background:var(--cream);transform:scaleX(0);transform-origin:0 50%;transition:transform .4s cubic-bezier(.2,.8,.2,1)}#bar i.on::after{transform:none}
 #view{position:relative;min-height:0;touch-action:none;container-type:size}
 #deck{position:absolute;inset:0;margin:auto;width:min(100cqw,56.25cqh);height:min(100cqh,177.78cqw)}
-.card{position:absolute;inset:0;border-radius:18px;overflow:hidden;background:#33202f;will-change:transform;transform-origin:50% 90%}
-.card img{display:block;width:100%;height:100%;pointer-events:none}
-.card::after{content:"";position:absolute;inset:0;background:var(--ink);opacity:var(--dim,0)}
-#view button{position:absolute;top:0;bottom:0;width:50%;height:100%;background:none;border-radius:18px;transform:none}#prev{left:0}#next{right:0}
-.keys #view button:focus{outline-offset:-3px}
+#deck img{display:block;width:100%;height:100%;border-radius:18px;background:#33202f;pointer-events:none}
+#play{position:absolute;pointer-events:none}
+#curtain{position:fixed;inset:0;width:100%;height:100%;z-index:8}
+#view .half{position:absolute;top:0;bottom:0;width:50%;height:100%;background:none;border-radius:18px;transform:none}#prev{left:0}#next{right:0}
+.keys #view .half:focus{outline-offset:-3px}
+/* настоящая кнопка точно поверх нарисованной плашки канала. --u это пиксель слайда 432×768 */
+#channel{--u:calc(min(100cqw,56.25cqh)/432);--t:calc((var(--fs) + 35)*var(--u));position:absolute;left:calc(50% - 195*var(--u));top:calc(50% + 194.1*var(--u) - var(--t)/2);width:calc(390*var(--u));height:var(--t);min-height:0;padding:0;border-radius:calc(22*var(--u));background:var(--ink);color:var(--lime);font-weight:1000;font-stretch:125%;font-size:calc(var(--fs)*var(--u));letter-spacing:-.02em;line-height:1;white-space:nowrap;animation:call 1.5s .3s ease-in-out infinite}
+#channel:active{animation:none}
+@keyframes call{50%{transform:scale(1.045)}}
 #show.in #deck{animation:deal .7s .12s cubic-bezier(.2,1.25,.35,1) both}#show.in #bar{animation:rise .5s .3s both}#show.in #go{animation:rise .55s .38s cubic-bezier(.2,1.2,.4,1) both}
 #go{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%;max-width:520px;justify-self:center}#friend{background:var(--cream)}
 #note{position:fixed;left:16px;right:16px;bottom:calc(84px + var(--low));margin:auto;max-width:480px;padding:12px 16px;border-radius:14px;background:var(--cream);color:var(--ink);text-align:center;font-weight:700;z-index:9;animation:rise .35s cubic-bezier(.2,1.3,.4,1)}
@@ -58,9 +62,10 @@ select{background:var(--cream);font-weight:800}form button{background:var(--ink)
 <section id="wait" role="status" hidden><div class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div><h2 id="step">Смотрю твои катки</h2></section>
 <section id="show" hidden>
  <div id="bar" aria-hidden="true"></div>
- <div id="view"><div id="deck"></div><button id="prev" aria-label="Предыдущий экран"></button><button id="next" aria-label="Следующий экран"></button></div>
+ <div id="view"><div id="deck"></div><canvas id="play" hidden></canvas><button class="half" id="prev" aria-label="Предыдущий экран"></button><button class="half" id="next" aria-label="Следующий экран"></button><button id="channel" hidden></button></div>
  <div id="go"><button id="story">В историю</button><button id="friend">Отправить другу</button></div>
 </section>
+<canvas id="curtain" hidden></canvas>
 <p id="note" role="status" hidden></p>
 <script src="https://telegram.org/js/telegram-web-app.js"></script><script src="/app.js"></script>
 </body></html>

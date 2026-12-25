@@ -1,4 +1,5 @@
 """Мини-приложение: ссылка -> рекап, а под каждым экраном кнопки «В историю» и «Отправить другу». Работает, если задан DOMAIN."""
+import asyncio
 import html
 import json
 import logging
@@ -9,6 +10,7 @@ from pathlib import Path
 from aiogram.exceptions import TelegramAPIError
 from aiogram.utils.web_app import safe_parse_webapp_init_data
 from aiohttp import web
+from PIL import Image
 
 from . import links, share
 from .cards import Card
@@ -20,13 +22,19 @@ CSP = ("default-src 'none'; img-src 'self'; style-src 'self' 'unsafe-inline'; fo
        "frame-ancestors https://web.telegram.org https://*.telegram.org")
 
 
+def _shrink(full: Path, small: Path) -> None:
+    tmp = small.with_suffix(f".{time.monotonic_ns()}.tmp")
+    Image.open(full).resize((864, 1536), Image.Resampling.LANCZOS).save(tmp, "WEBP", quality=82, method=3)
+    tmp.replace(small)
+
+
 class Site:
     def __init__(self, core):
         """core — это App из bot.py: лимиты, подписка и сборка общие с чатом."""
         self.core, self.bot, self.username, self.cards, self.url = core, core.bot, core.name, core.cards, core.site
         self.app = web.Application(client_max_size=64 * 1024)
         self.app.add_routes([web.get("/", self.home), web.get("/app", self.page), web.get("/app.js", self.script),
-                             web.get("/i/{token}/{n}.jpg", self.image), web.post("/make", self.make), web.post("/share", self.share),
+                             web.get("/i/{token}/{n}.jpg", self.image), web.get("/i/{token}/{n}.webp", self.light), web.post("/make", self.make), web.post("/share", self.share),
                              web.static("/fonts", FILES.parent / "assets" / "fonts")])
 
     async def _body(self, req) -> tuple[dict, int]:
@@ -84,6 +92,17 @@ class Site:
         if not found or not found[0].path(found[1]).exists():
             raise web.HTTPNotFound()
         return web.FileResponse(found[0].path(found[1]), headers={"Content-Type": "image/jpeg", "Cache-Control": "public, max-age=86400"})
+
+    async def light(self, req):
+        """Копия полегче для просмотра в приложении, чтобы экраны не догружались на ходу."""
+        found = self._screen(req.match_info["token"], req.match_info["n"])
+        if not found or not found[0].path(found[1]).exists():
+            raise web.HTTPNotFound()
+        full = found[0].path(found[1])
+        small = full.with_suffix(".webp")
+        if not small.exists():
+            await asyncio.to_thread(_shrink, full, small)
+        return web.FileResponse(small, headers={"Content-Type": "image/webp", "Cache-Control": "public, max-age=86400"})
 
     async def share(self, req):
         """Готовим сообщение для окна «Отправить»."""

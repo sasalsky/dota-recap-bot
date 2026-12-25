@@ -208,7 +208,7 @@ async def test_web_app(tmp_path, monkeypatch):
             assert sent["user_id"] == "5" and "https://recap.test/i/" in sent["result"] and "@recap_bot" in json.loads(sent["result"])["caption"]
             for _ in range(12):
                 await page.click("#next")
-            assert await page.get_attribute("#screen", "alt") == "Экран 1 из 14"
+            await page.wait_for_selector("#screen[alt='Экран 1 из 14']")
             await page.goto(base + "/app?c=AAAAAAAAAAAA")
             await page.wait_for_selector("text=уже удалён")
 
@@ -224,7 +224,7 @@ async def test_web_app_gestures(tmp_path, monkeypatch):
         async with phone(app, renderer) as (page, base):
             await page.goto(f"{base}/app?c={card.token}")
             at = lambda n: page.wait_for_selector(f"#screen[alt='Экран {n} из {len(card)}']")
-            still = lambda: until_async(lambda: page.evaluate("document.querySelectorAll('.card').length === 1"))
+            still = lambda: until_async(lambda: page.evaluate("!move && document.querySelector('#play').hidden"))
             buzz = lambda: page.evaluate("felt.splice(0)")
             await at(1)
             await page.wait_for_timeout(1000)                                 # карточка вылетела на место
@@ -261,7 +261,7 @@ async def test_web_app_gestures(tmp_path, monkeypatch):
             await page.emulate_media(reduced_motion="reduce")
             await page.keyboard.press("ArrowLeft")
             await at(5)
-            assert await page.evaluate("document.querySelectorAll('.card').length") == 1
+            assert await page.evaluate("!move && document.querySelector('#play').hidden")
 
 
 async def test_web_app_survives_minimize(tmp_path, monkeypatch):
@@ -296,8 +296,19 @@ async def test_web_app_survives_minimize(tmp_path, monkeypatch):
             assert await page.evaluate("document.querySelector('#show').offsetHeight") == 760
             await page.click("#next")
             await page.wait_for_selector("#screen[alt^='Экран 3 ']")
-            await page.click("#friend")
-            await page.wait_for_selector("#friend:enabled")
+            for _ in range(2):                                                # с третьего назад на последний
+                await page.click("#prev")
+            assert not await page.is_visible("#channel")
+            await page.click("#prev")
+            await page.wait_for_selector("#channel")
+            place = await page.locator("#channel").bounding_box()             # кнопка пульсирует, поэтому жмём по координатам
+            await page.mouse.click(place["x"] + place["width"] / 2, place["y"] + place["height"] / 2)
+            assert (await page.evaluate("Telegram.WebApp.calls"))[-1] == ["link", "https://t.me/nicks"]
+            assert await page.evaluate("now === recap.count")                 # кнопка не листает
+            for _ in range(3):
+                await page.click("#next")
+            await page.wait_for_selector("#screen[alt^='Экран 3 ']")
+            await until_async(lambda: page.evaluate("!move && document.querySelector('#play').hidden"))
             await page.reload()                                               # телефон выгрузил приложение
             await page.wait_for_selector("#screen[alt^='Экран 3 ']")
 
@@ -329,6 +340,9 @@ async def test_web_app_refuses_strangers(tmp_path, monkeypatch):
         f.players[10003] = ("ok", matches(1, 60, YEAR))
         card = await app.make(5, 10003, YEAR)
         good = signed()
+        async with http.get(server.make_url(f"/i/{card.token}/1.webp")) as r:
+            small = await r.read()
+            assert r.content_type == "image/webp" and Image.open(io.BytesIO(small)).size == (864, 1536)
         for init in ("", "user=1", signed(token="2:y"), signed(age=2 * 86400), good.replace("%3A+5", "%3A+6")):
             for path in ("/share", "/make"):
                 async with http.post(server.make_url(path), json={"init": init, "token": card.token, "n": 1, "text": "10003"}) as r:
@@ -339,7 +353,7 @@ async def test_web_app_refuses_strangers(tmp_path, monkeypatch):
         for token, n in ((card.token, 99), (card.token, 0), (card.token, "x"), ("nope", 1), (None, None)):
             async with http.post(server.make_url("/share"), json={"init": good, "token": token, "n": n}) as r:
                 assert r.status == 404
-        for path in (f"/i/{card.token}/99.jpg", f"/i/{card.token}/0.jpg", "/i/AAAAAAAAAAAA/1.jpg", "/i/..%2f..%2fbot.db/1.jpg", "/fonts/../../config.py"):
+        for path in (f"/i/{card.token}/99.jpg", f"/i/{card.token}/0.jpg", "/i/AAAAAAAAAAAA/1.jpg", f"/i/{card.token}/99.webp", "/i/AAAAAAAAAAAA/1.webp", "/i/..%2f..%2fbot.db/1.jpg", "/fonts/../../config.py"):
             async with http.get(server.make_url("").with_path("/", encoded=True).join(__import__("yarl").URL(path, encoded=True))) as r:
                 assert r.status in (403, 404)
 
