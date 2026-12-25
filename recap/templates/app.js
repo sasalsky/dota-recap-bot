@@ -41,7 +41,16 @@ function open(id) {
   if (first || calm.matches) settle();
   else {
     const far = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
-    next.animate({ clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${far}px at ${x}px ${y}px)`] }, { duration: 480, easing: 'cubic-bezier(.65,0,.2,1)' }).onfinish = settle;
+    const spread = (el, wait, done) => {
+      el.animate({ clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${far}px at ${x}px ${y}px)`] }, { duration: 520, delay: wait, fill: 'backwards', easing: 'cubic-bezier(.65,0,.2,1)' }).onfinish = done;
+    };
+    // впереди бегут два цветных кольца
+    ['#ffb5de', id === 'wait' ? '#2c3cff' : '#ff4a2b'].forEach((c, k) => {
+      const ring = document.createElement('div');
+      ring.style.cssText = `position:fixed;inset:0;z-index:1;background:${c}`; document.body.append(ring);
+      spread(ring, k * 90, () => setTimeout(() => ring.remove(), 200));
+    });
+    spread(next, 180, settle);
   }
   if (at('6.1')) {
     const color = { home: '#ff4a2b', wait: '#c9f53a', show: '#150b14' }[id];
@@ -86,7 +95,7 @@ async function make() {
 const ready = new Map();
 function load(n) {
   const url = src(n);
-  if (!ready.has(url)) { const img = new Image(); img.src = url; ready.set(url, img.decode().catch(() => { ready.delete(url); })); }
+  if (!ready.has(url)) { const img = new Image(); img.src = url; ready.set(url, img.decode().then(() => ground(n, img)).catch(() => { ready.delete(url); })); }
   return ready.get(url);
 }
 const around = n => (n - 1 + recap.count) % recap.count + 1;
@@ -112,48 +121,117 @@ function mark(c) {
   c.firstChild.id = 'screen';
   [...$('bar').children].forEach((b, i) => b.classList.toggle('on', i < now));
 }
-// Колода: вперёд верхняя карточка улетает влево и открывает следующую, назад предыдущая возвращается сверху
-function paint() {
-  const { dir, p, other } = move, fly = dir > 0 ? top1 : other, under = dir > 0 ? other : top1, out = dir > 0 ? p : 1 - p;
-  fly.style.transform = `translate3d(${-118 * out}%,0,0) rotate(${-10 * out}deg)`;
-  under.style.transform = `scale(${.88 + .12 * out})`;
-  under.style.setProperty('--dim', String(.7 * Math.max(0, 1 - out)));
+// --- переходы ---
+// Следующий экран открывается фигурой, а перед ним той же фигурой пробегают три цвета. t от 0 (закрыто) до 1 (открыто).
+// w и h это размер экрана, x и y место касания, side: 1 вперёд, -1 назад (фигура зеркалится).
+const clamp = v => Math.min(1, Math.max(0, v)), ease = v => v * v * (3 - 2 * v);
+const poly = (pts, m) => `polygon(${pts.map(([a, b]) => `${(m.side < 0 ? m.w - a : a).toFixed(1)}px ${b.toFixed(1)}px`).join(',')})`;
+const reach = m => Math.hypot(Math.max(m.x, m.w - m.x), Math.max(m.y, m.h - m.y));
+const shapes = {
+  star(t, m) {
+    const R = reach(m) / .55 * t, pts = [];
+    for (let i = 0; i < 24; i++) { const a = i * Math.PI / 12 + t * 1.4 * m.side, r = i % 2 ? R * .56 : R; pts.push([m.x + r * Math.cos(a), m.y + r * Math.sin(a)]); }
+    return poly(pts, { ...m, side: 1 });
+  },
+  bars(t, m) {
+    const late = [.32, .08, .5, 0, .4, .18], pts = [[0, m.h]];
+    late.forEach((d, k) => { const y = m.h * (1 - ease(clamp(t * 1.5 - d))); pts.push([k * m.w / 6, y], [(k + 1) * m.w / 6, y]); });
+    return poly([...pts, [m.w, m.h]], m);
+  },
+  rings: (t, m) => `circle(${(reach(m) * t).toFixed(1)}px at ${m.x.toFixed(1)}px ${m.y.toFixed(1)}px)`,
+  slash(t, m) { const s = m.w * .55, e = (m.w + s) * (1 - t) - s; return poly([[e + s, 0], [m.w + s, 0], [m.w + s, m.h], [e, m.h]], m); },
+  wave(t, m) {
+    const pts = [], swell = m.h * .09 * Math.sin(Math.PI * t), base = m.h * (1 - t);
+    for (let k = 0; k <= 24; k++) pts.push([k * m.w / 24, base + swell * Math.sin(k / 24 * Math.PI * 3 + t * 7)]);
+    return poly([...pts, [m.w, m.h], [0, m.h]], m);
+  },
+  tunnel: (t, m) => `inset(${((1 - t) * m.h / 2).toFixed(1)}px ${((1 - t) * m.w / 2).toFixed(1)}px round ${(18 + 60 * (1 - t)).toFixed(1)}px)`,
+  stairs(t, m) {
+    const pts = [[m.w, 0]];
+    for (let k = 0; k < 7; k++) { const x = m.w * (1 - ease(clamp(t * 1.6 - k * .1))); pts.push([x, k * m.h / 7], [x, (k + 1) * m.h / 7]); }
+    return poly([...pts, [m.w, m.h]], m);
+  },
+  split(t, m) {
+    const tilt = m.h * .12 * (1 - t), gap = (m.h / 2 + m.h * .12) * t, c = m.h / 2;
+    return poly([[0, c - gap + tilt], [m.w, c - gap - tilt], [m.w, c + gap - tilt], [0, c + gap + tilt]], m);
+  },
+  blinds(t, m) {
+    const pts = [], n = 5, s = m.w / n;
+    for (let k = 0; k < n; k++) { const x = (k + 1) * s, o = s * ease(clamp(t * 1.35 - k * .08)) + (t >= 1 ? 1 : 0); pts.push([x, m.h], [x - o, m.h], [x - o, 0], [x, 0], [x, m.h]); }
+    return poly(pts, m);
+  },
+};
+// Какой переход между какими экранами. deck это карточки, остальное фигуры
+const ORDER = ['star', 'bars', 'slash', 'rings', 'deck', 'tunnel', 'wave', 'split', 'stairs', 'blinds'];
+const PAINT = { '#ff4a2b': [255, 74, 43], '#c9f53a': [201, 245, 58], '#ffb5de': [255, 181, 222], '#2c3cff': [44, 60, 255], '#fff3dc': [255, 243, 220] };
+const grounds = new Map();
+function ground(n, img) {          // цвет фона экрана, чтобы полоски перехода с ним не сливались
+  try { const c = document.createElement('canvas'); c.width = c.height = 1; const g = c.getContext('2d'); g.drawImage(img, 8, 8, 4, 4, 0, 0, 1, 1); grounds.set(src(n), [...g.getImageData(0, 0, 1, 1).data]); } catch { /* тогда любые цвета */ }
 }
-function begin(dir) {
-  const other = card(around(now + dir));
-  if (dir > 0) $('deck').prepend(other); else $('deck').append(other);
-  move = { dir, p: 0, v: 0, other, frame: 0, goal: null };
+function colors(a, b, from) {
+  const near = (c, n) => { const g = grounds.get(src(n)); return g && Math.hypot(...c.map((v, i) => v - g[i])) < 70; };
+  const all = Object.keys(PAINT), turned = [...all.slice(from % 5), ...all.slice(0, from % 5)];
+  return turned.filter(k => !near(PAINT[k], a) && !near(PAINT[k], b)).slice(0, 3);
+}
+
+function begin(dir, spot) {
+  const to = around(now + dir), other = card(to), edge = dir > 0 ? now : to, kind = ORDER[(edge - 1) % ORDER.length], box = $('deck');
+  move = { dir, p: 0, v: 0, other, frame: 0, goal: null, kind, layers: [] };
+  if (kind === 'deck') { if (dir > 0) box.prepend(other); else box.append(other); } else {
+    const r = box.getBoundingClientRect();
+    move.m = { w: r.width, h: r.height, side: dir, x: spot ? spot[0] - r.left : r.width / 2, y: spot ? spot[1] - r.top : r.height * .55 };
+    move.layers = colors(now, to, edge).map(c => { const d = document.createElement('div'); d.className = 'card'; d.style.background = c; return d; });
+    box.append(...move.layers, other);
+  }
   paint();
+}
+function paint() {
+  const { dir, p, other, kind, layers, m } = move;
+  if (kind === 'deck') {
+    // вперёд верхняя карточка улетает влево и открывает следующую, назад предыдущая возвращается сверху
+    const fly = dir > 0 ? top1 : other, under = dir > 0 ? other : top1, out = dir > 0 ? p : 1 - p;
+    fly.style.transform = `translate3d(${-118 * out}%,0,0) rotate(${-10 * out}deg)`;
+    under.style.transform = `scale(${.88 + .12 * out})`;
+    under.style.setProperty('--dim', String(.7 * Math.max(0, 1 - out)));
+    return;
+  }
+  const lag = .13, all = [...layers, other], span = 1 - lag * (all.length - 1);
+  all.forEach((c, k) => { c.style.clipPath = shapes[kind](clamp((p - lag * k) / span), m); });
+  const t = clamp((p - lag * layers.length) / span);
+  other.firstChild.style.transform = `scale(${1.22 - .22 * ease(t)})`;             // новый экран чуть отъезжает на место
+  top1.firstChild.style.transform = `scale(${1 + .1 * clamp(p)})`;
 }
 function end() {
   cancelAnimationFrame(move.frame);
-  const { goal, other } = move, stay = goal ? other : top1, gone = goal ? top1 : other;
-  gone.remove(); stay.style.transform = ''; stay.style.removeProperty('--dim');
+  const { goal, other, layers } = move, stay = goal ? other : top1, gone = goal ? top1 : other;
+  gone.remove(); for (const c of layers) c.remove();
+  stay.style.transform = stay.style.clipPath = stay.firstChild.style.transform = ''; stay.style.removeProperty('--dim');
   top1 = stay; move = null;
 }
 function settle(goal) {
   move.goal = goal;
   if (goal) { now = around(now + move.dir); buzz('tick'); mark(move.other); remember(); }
   if (calm.matches) return end();
+  const [pull, brake] = move.kind === 'deck' ? [260, 30] : [90, 18.5];              // фигуры раскрываются медленнее, чтобы их было видно
   let last = performance.now();
   const step = t => {
-    // пружина: чем быстрее махнули, тем быстрее улетит
-    for (let dt = Math.min(.05, (t - last) / 1000); dt > 0; dt -= .004) { const h = Math.min(.004, dt); move.v += (260 * (goal - move.p) - 30 * move.v) * h; move.p += move.v * h; }
+    // пружина: чем быстрее махнули, тем быстрее откроется
+    for (let dt = Math.min(.05, (t - last) / 1000); dt > 0; dt -= .004) { const h = Math.min(.004, dt); move.v += (pull * (goal - move.p) - brake * move.v) * h; move.p += move.v * h; }
     last = t;
-    if (Math.abs(goal - move.p) < .002 && Math.abs(move.v) < .05) return end();
+    if (Math.abs(goal - move.p) < .003 && Math.abs(move.v) < .06) return end();
     paint(); move.frame = requestAnimationFrame(step);
   };
   move.frame = requestAnimationFrame(step);
 }
 function finish() { if (move && move.goal !== null) end(); }
-function go(dir) {
+function go(dir, spot) {
   finish();
   if (move) return;
-  begin(dir); settle(1);
+  begin(dir, spot); settle(1);
 }
 
 let grab = null;
-const tap = dir => { if (!dragged) go(dir); };        // конец перетаскивания нажатием не считаем
+const tap = dir => { if (!dragged) go(dir, touch); };        // конец перетаскивания нажатием не считаем
 $('view').addEventListener('pointerdown', e => { dragged = false; if (e.isPrimary && e.button === 0) grab = { x: e.clientX, at: e.clientX, t: e.timeStamp, speed: 0, on: false }; });
 $('view').addEventListener('pointermove', e => {
   if (!grab || !e.isPrimary) return;
