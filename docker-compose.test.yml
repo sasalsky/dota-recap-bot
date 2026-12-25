@@ -1,0 +1,8 @@
+# Добавка к docker-compose.yml для test.sh: временный HTTPS-адрес от Cloudflare вместо домена
+services:
+  bot:
+    environment:
+      DOMAIN: ${TEST_DOMAIN:-}
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    command: tunnel --no-autoupdate --url http://bot:8080
